@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WBGT Log — UIL Heat Protocol</title>
+<meta name="theme-color" content="#12161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Log wet bulb globe temperature readings to a shared Google Sheet and get the required UIL activity modifications, next reading time, and cooling zone status.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#12161a; --ink-2:#3d474f; --ink-3:#6b7780;
+    --page:#dfe3e6; --card:#ffffff; --line:#c9d0d5; --focus:#0d5bd6;
+    --flag:#1f8a4c; --on-flag:#ffffff;
+    --f-display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+    --f-body:"IBM Plex Sans",system-ui,-apple-system,sans-serif;
+    --f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--page);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.45;
+       -webkit-text-size-adjust:100%;padding:0 0 env(safe-area-inset-bottom)}
+  .wrap{max-width:560px;margin:0 auto;padding:0 14px 60px}
+
+  header{background:var(--ink);color:#fff;margin:0 -14px 14px;
+         padding:calc(14px + env(safe-area-inset-top)) 16px 12px;
+         display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+  .mark{font-family:var(--f-display);font-weight:700;font-size:26px;letter-spacing:.04em;line-height:1;text-transform:uppercase}
+  .mark span{color:#9aa6ae;font-weight:500}
+  .sub{font-family:var(--f-mono);font-size:10.5px;color:#8d99a2;letter-spacing:.08em;text-transform:uppercase;margin-top:5px}
+  .classpick{display:flex;border:1px solid #39434b;border-radius:7px;overflow:hidden;flex:none}
+  .classpick button{font-family:var(--f-display);font-size:15px;font-weight:600;letter-spacing:.06em;
+    background:transparent;color:#8d99a2;border:0;padding:7px 11px;cursor:pointer;text-transform:uppercase}
+  .classpick button[aria-pressed="true"]{background:#fff;color:var(--ink)}
+
+  .verdict{background:var(--flag);color:var(--on-flag);border-radius:14px;padding:18px 18px 16px;
+           margin-bottom:12px;box-shadow:0 2px 0 rgba(0,0,0,.18)}
+  .verdict .eyebrow{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;
+                    opacity:.78;display:flex;justify-content:space-between;gap:10px}
+  .verdict h1{font-family:var(--f-display);font-weight:700;text-transform:uppercase;
+              font-size:clamp(34px,10vw,50px);line-height:.94;letter-spacing:.01em;margin:8px 0 0}
+  .verdict .reading{display:flex;align-items:baseline;gap:9px;margin-top:12px;
+                    border-top:1px solid rgba(255,255,255,.28);padding-top:11px}
+  .verdict .reading .num{font-family:var(--f-display);font-weight:700;font-size:44px;line-height:1}
+  .verdict .reading .unit{font-family:var(--f-display);font-size:20px;font-weight:600;opacity:.8}
+  .verdict .reading .stamp{margin-left:auto;text-align:right;font-family:var(--f-mono);font-size:11px;opacity:.82;line-height:1.35}
+  .verdict.empty{background:#4a565f}
+  .verdict.empty h1{font-size:clamp(26px,7.5vw,34px)}
+
+  .timer{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);
+         border-radius:12px;overflow:hidden;margin-bottom:12px}
+  .timer div{background:var(--card);padding:11px 13px}
+  .timer .k{font-family:var(--f-mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+  .timer .v{font-family:var(--f-display);font-size:27px;font-weight:600;line-height:1.05;margin-top:2px}
+  .timer .v small{font-family:var(--f-body);font-size:12px;font-weight:400;color:var(--ink-3);display:block;letter-spacing:0}
+  .timer .due .v{color:#c42b23}
+  @keyframes flash{0%,100%{background:var(--card)}50%{background:#ffe2e0}}
+  .timer .overdue{animation:flash 1.1s ease-in-out infinite}
+  @media (prefers-reduced-motion:reduce){.timer .overdue{animation:none;background:#ffe2e0}}
+
+  .card{background:var(--card);border-radius:12px;padding:15px;margin-bottom:12px}
+  .card h2{font-family:var(--f-mono);font-size:10.5px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;
+           color:var(--ink-3);margin:0 0 11px;display:flex;justify-content:space-between;gap:10px;align-items:center}
+
+  ul.actions{list-style:none;margin:0;padding:0}
+  ul.actions li{display:flex;gap:10px;padding:9px 0;border-top:1px solid #eceff1;font-size:14.5px;line-height:1.4}
+  ul.actions li:first-child{border-top:0;padding-top:0}
+  ul.actions li b{font-weight:600}
+  .tick{flex:none;width:7px;height:7px;border-radius:2px;background:var(--flag);margin-top:7px}
+  .tick.warn{background:#c42b23}
+
+  .column{display:flex;flex-direction:column-reverse;gap:3px}
+  .seg{display:flex;align-items:center;gap:10px;border-radius:7px;padding:9px 11px;color:#fff;
+       opacity:.34;transition:opacity .18s ease,transform .18s ease}
+  .seg[data-on="1"]{opacity:1;transform:translateX(4px)}
+  .seg .range{font-family:var(--f-mono);font-size:12px;font-weight:500;flex:none;width:96px}
+  .seg .name{font-family:var(--f-display);font-size:16px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+  .seg .here{margin-left:auto;font-family:var(--f-display);font-size:15px;font-weight:700;letter-spacing:.06em}
+  .seg[data-y="0"]{background:#1f8a4c}
+  .seg[data-y="1"]{background:#c99700;color:#231c00}
+  .seg[data-y="2"]{background:#dd6510}
+  .seg[data-y="3"]{background:#c42b23}
+  .seg[data-y="4"]{background:#1a1a1a}
+
+  .row{display:flex;gap:9px}
+  label.fld{display:block;flex:1}
+  label.fld .lab{font-family:var(--f-mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;
+                 color:var(--ink-3);display:block;margin-bottom:5px}
+  input[type=text],input[type=url],input[type=number]{width:100%;font-family:var(--f-body);font-size:16px;color:var(--ink);
+    background:#f4f6f7;border:1px solid var(--line);border-radius:9px;padding:11px 12px}
+  #wbgt{font-family:var(--f-display);font-size:34px;font-weight:700;padding:6px 12px;text-align:center}
+  input:focus-visible,button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  button{font-family:var(--f-body);cursor:pointer}
+  .btn{border:0;border-radius:9px;padding:14px 16px;font-size:15px;font-weight:600;background:var(--ink);color:#fff;width:100%}
+  .btn.sec{background:#e6eaec;color:var(--ink);border:1px solid var(--line)}
+  .btn:active{transform:translateY(1px)}
+  .hint{font-size:12.5px;color:var(--ink-3);margin:9px 0 0}
+  .hint.bad{color:#c42b23}
+
+  .session{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .session .state{font-family:var(--f-mono);font-size:11.5px;color:var(--ink-2);flex:1;min-width:150px}
+  .session .btn{width:auto;padding:10px 14px;font-size:14px}
+  .cap{margin-top:10px;height:7px;border-radius:4px;background:#e6eaec;overflow:hidden}
+  .cap i{display:block;height:100%;background:var(--flag);width:0}
+  .cap i.over{background:#c42b23}
+
+  table{width:100%;border-collapse:collapse;font-family:var(--f-mono);font-size:12.5px}
+  th{text-align:left;font-weight:500;font-size:10px;letter-spacing:.1em;text-transform:uppercase;
+     color:var(--ink-3);padding-bottom:7px;border-bottom:1px solid var(--line)}
+  td{padding:8px 0;border-bottom:1px solid #eceff1;vertical-align:top}
+  td.t{white-space:nowrap;color:var(--ink-2)}
+  td.n{font-weight:500;white-space:nowrap}
+  td.by{color:var(--ink-3);max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:1px}
+  td.del button{background:none;border:0;color:var(--ink-3);font-size:15px;line-height:1;padding:0 2px}
+  .empty-msg{font-size:13.5px;color:var(--ink-3);margin:0}
+  .logtools{display:flex;gap:9px;margin-top:13px}
+  .logtools .btn{padding:11px 12px;font-size:13.5px}
+
+  .pill{font-family:var(--f-mono);font-size:10px;letter-spacing:.06em;text-transform:uppercase;
+        padding:3px 8px;border-radius:20px;background:#e6eaec;color:var(--ink-2);flex:none}
+  .pill.ok{background:#dff2e5;color:#14603a}
+  .pill.wait{background:#fdf0c8;color:#5a4300}
+  .pill.bad{background:#fbe0de;color:#8f231c}
+
+  .toggle{display:flex;align-items:center;gap:9px;font-size:13.5px;color:var(--ink-2);margin-top:11px}
+  .toggle input{width:19px;height:19px;accent-color:var(--ink)}
+  details.setup summary{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+                        color:var(--ink-3);cursor:pointer;margin-top:12px}
+  details.setup ol{font-size:13px;color:var(--ink-2);padding-left:18px;margin:9px 0 0;line-height:1.55}
+  code{font-family:var(--f-mono);font-size:.9em;background:#eef1f2;padding:1px 4px;border-radius:3px}
+
+  footer{font-size:12px;color:#65727b;line-height:1.55;padding:4px 2px 0}
+  footer a{color:#3c4a53}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <div class="mark">WBGT <span>Log</span></div>
+      <div class="sub">UIL Heat Protocol · 2026–27</div>
+    </div>
+    <div class="classpick" role="group" aria-label="UIL class">
+      <button id="c2" aria-pressed="false">Class 2</button>
+      <button id="c3" aria-pressed="true">Class 3</button>
+    </div>
+  </header>
+
+  <section class="verdict empty" id="verdict" aria-live="polite">
+    <div class="eyebrow"><span id="zoneLabel">No reading yet</span><span id="classLabel">Class 3</span></div>
+    <h1 id="headline">Log a reading to start</h1>
+    <div class="reading" id="readingRow" hidden>
+      <span class="num" id="bigNum">—</span><span class="unit">°F WBGT</span>
+      <span class="stamp" id="stamp"></span>
+    </div>
+  </section>
+
+  <div class="timer">
+    <div id="nextCell">
+      <div class="k">Next reading</div>
+      <div class="v" id="nextVal">—<small>every 30 min once practice starts</small></div>
+    </div>
+    <div>
+      <div class="k">Practice clock</div>
+      <div class="v" id="clockVal">—<small>not started</small></div>
+    </div>
+  </div>
+
+  <section class="card">
+    <h2>Required right now</h2>
+    <ul class="actions" id="actions">
+      <li><span class="tick"></span><span>Take a reading within 15 minutes before practice starts, then every 30 minutes.</span></li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Log a reading</h2>
+    <div class="row" style="align-items:flex-end">
+      <label class="fld" style="flex:1.1">
+        <span class="lab">WBGT °F</span>
+        <input id="wbgt" type="number" inputmode="decimal" step="0.1" min="30" max="130" placeholder="00.0">
+      </label>
+      <label class="fld" style="flex:1">
+        <span class="lab">Taken by</span>
+        <input id="who" type="text" autocomplete="name" placeholder="Initials">
+      </label>
+    </div>
+    <label class="fld" style="margin-top:9px">
+      <span class="lab">Note (optional)</span>
+      <input id="note" type="text" placeholder="Practice field, north end">
+    </label>
+    <button class="btn" id="save" style="margin-top:11px">Log reading</button>
+    <p class="hint" id="saveHint">Saves on this phone first, then pushes to the sheet.</p>
+  </section>
+
+  <section class="card">
+    <h2>UIL activity zones — <span id="colClass">Class 3</span></h2>
+    <div class="column" id="column"></div>
+  </section>
+
+  <section class="card">
+    <h2>Practice session</h2>
+    <div class="session">
+      <div class="state" id="sessState">Not started.</div>
+      <button class="btn sec" id="startBtn">Start practice</button>
+      <button class="btn sec" id="endBtn" hidden>End practice</button>
+    </div>
+    <div class="cap" id="capBar" hidden><i id="capFill"></i></div>
+    <label class="toggle"><input type="checkbox" id="sound"> Beep when the next reading is due</label>
+  </section>
+
+  <section class="card">
+    <h2>Reading log <span class="pill" id="syncPill">Local only</span></h2>
+    <div id="logBox"><p class="empty-msg">No readings logged yet.</p></div>
+    <div class="logtools">
+      <button class="btn sec" id="csv">Export CSV</button>
+      <button class="btn sec" id="clear">Clear this device</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Shared sheet</h2>
+    <label class="fld">
+      <span class="lab">Web app URL</span>
+      <input id="url" type="url" inputmode="url" placeholder="https://script.google.com/…/exec">
+    </label>
+    <label class="fld" style="margin-top:9px">
+      <span class="lab">Team code</span>
+      <input id="code" type="text" placeholder="matches TEAM_CODE in the script">
+    </label>
+    <div class="logtools">
+      <button class="btn" id="connect" style="flex:2">Save and sync</button>
+      <button class="btn sec" id="disconnect" style="flex:1">Disconnect</button>
+    </div>
+    <p class="hint" id="syncHint">Not connected. Readings stay on this device until you connect.</p>
+    <details class="setup">
+      <summary>One-time setup</summary>
+      <ol>
+        <li>Master sheet → Extensions → Apps Script. Paste <code>Code.gs</code>, set your <code>TEAM_CODE</code>.</li>
+        <li>Deploy → New deployment → Web app. Execute as <b>Me</b>, access <b>Anyone</b>.</li>
+        <li>Copy the <code>/exec</code> URL into the field above, with the same team code.</li>
+        <li>Repeat step 3 on every phone that logs readings. A tab called <b>WBGT Log</b> appears on the first sync.</li>
+      </ol>
+    </details>
+  </section>
+
+  <footer>
+    Thresholds from the UIL 2026–2027 Heat Stress &amp; Athletic Participation required plan, based on ACSM guidelines.
+    Class 2 and Class 3 are geographic zones — check the UIL WBGT map for your campus.
+    This is a logging aid, not an official record system: confirm every call against
+    <a href="https://www.uiltexas.org/health/info/2026-2027-heat-stress-athletic-participation-required-plan">the UIL chart</a>
+    and your district's emergency action plan.
+  </footer>
+</div>
+
+<script>
+/* ---------------- UIL / ACSM zone table ---------------- */
+const CLASSES = {
+  2:{ name:"Class 2", cuts:[79.7,84.7,87.7,89.8], ranges:["< 79.7°F","79.7–84.6","84.7–87.6","87.7–89.7","≥ 89.8°F"] },
+  3:{ name:"Class 3", cuts:[82.0,87.0,90.1,92.1], ranges:["< 82.0°F","82.0–86.9","87.0–90.0","90.1–92.0","≥ 92.1°F"] }
+};
+const ZONES = [
+  { short:"Green",  headline:"Normal practice", color:"#1f8a4c", on:"#fff",    go:true,  cap:null,
+    acts:[["3 rest breaks per hour","minimum 3 minutes each"],["Unlimited water at all times",""]] },
+  { short:"Yellow", headline:"Use discretion",  color:"#c99700", on:"#231c00", go:true,  cap:null,
+    acts:[["3 rest breaks per hour","minimum 4 minutes each"],["Use discretion","for intense or prolonged exercise"],["Rapid cooling zone required","on site and ready"]] },
+  { short:"Orange", headline:"2 hours max",     color:"#dd6510", on:"#fff",    go:true,  cap:120,
+    acts:[["Maximum outdoor practice: 2 hours",""],["4 rest breaks per hour","minimum 4 minutes each"],["Football / field hockey","helmet, shoulder pads and shorts only"],["Rapid cooling zone required","on site and ready"]] },
+  { short:"Red",    headline:"1 hour max",      color:"#c42b23", on:"#fff",    go:true,  cap:60,
+    acts:[["Maximum outdoor practice: 1 hour",""],["20 minutes of rest breaks","distributed through the hour"],["No protective equipment",""],["No conditioning activities",""],["Rapid cooling zone required","on site and ready"]] },
+  { short:"Black",  headline:"Stay inside",     color:"#1a1a1a", on:"#fff",    go:false, cap:0,
+    acts:[["No outdoor workouts or contests",""],["Delay until a cooler WBGT is reached",""],["Rapid cooling zone required","on site and ready"]] }
+];
+const READ_EVERY = 30*60*1000, PRE_WINDOW = 15*60*1000;
+
+/* ---------------- storage ---------------- */
+const mem = {};
+const store = {
+  get(k,d){ try{ const v=localStorage.getItem(k); return v===null?(k in mem?mem[k]:d):JSON.parse(v); }
+            catch(e){ return k in mem?mem[k]:d; } },
+  set(k,v){ mem[k]=v; try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+};
+
+let cls       = store.get("wbgt.class",3);
+let log       = store.get("wbgt.log",[]);
+let session   = store.get("wbgt.session",null);
+let sessionAt = store.get("wbgt.sessionAt",0);
+let beepOn    = store.get("wbgt.sound",false);
+let cfg       = store.get("wbgt.cfg",{url:"",code:""});
+let beeped=false, syncing=false, lastSync=0, syncErr="";
+
+/* ---------------- helpers ---------------- */
+const $  = id => document.getElementById(id);
+const zoneOf = (v,c) => CLASSES[c].cuts.filter(t => v>=t).length;
+const clock = ms => new Date(ms).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+const day   = ms => new Date(ms).toLocaleDateString([], {month:"short",day:"numeric"});
+const mmss  = ms => { const s=Math.max(0,Math.round(ms/1000));
+                      return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0"); };
+const last  = () => log.length ? log[0] : null;
+const uid   = () => (crypto.randomUUID ? crypto.randomUUID()
+                    : Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10));
+const connected = () => !!(cfg.url && cfg.code);
+const pending   = () => log.filter(e => !e.synced).length;
+
+function sortLog(){ log.sort((a,b) => b.t - a.t); if (log.length > 400) log.length = 400; }
+
+/* ---------------- sync ---------------- */
+async function sync(manual){
+  if (!connected() || syncing) return;
+  syncing = true; syncErr = ""; paintSync();
+  const outbox = log.filter(e => !e.synced)
+                    .map(e => ({id:e.id, t:e.t, v:e.v, c:e.c, by:e.by, n:e.n}));
+  try{
+    const res = await fetch(cfg.url, {
+      method:"POST",
+      headers:{"Content-Type":"text/plain;charset=utf-8"},
+      body: JSON.stringify({ code:cfg.code, rows:outbox, session:{start:session, at:sessionAt} }),
+      redirect:"follow"
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "The script rejected the request.");
+
+    const sent = {};
+    outbox.forEach(o => sent[o.id] = true);
+    const have = {};
+    log.forEach(e => { if (sent[e.id]) e.synced = true; have[e.id] = e; });
+    (data.rows || []).forEach(r => {
+      if (have[r.id]) have[r.id].synced = true;
+      else log.push({id:r.id, t:r.t, v:r.v, c:r.c, by:r.by, n:r.n, synced:true});
+    });
+    sortLog();
+    store.set("wbgt.log", log);
+
+    const s = data.session;
+    if (s && Number(s.at) > Number(sessionAt)){
+      session = s.start || null; sessionAt = Number(s.at);
+      store.set("wbgt.session", session); store.set("wbgt.sessionAt", sessionAt);
+    }
+    lastSync = Date.now();
+    if (manual){
+      $("syncHint").textContent = "Connected to " + (data.sheet || "the sheet") + ". Writing to the WBGT Log tab.";
+      $("syncHint").classList.remove("bad");
+    }
+  }catch(err){
+    syncErr = (err && err.message) ? err.message : "Could not reach the sheet.";
+  }finally{
+    syncing = false;
+    render();
+  }
+}
+setInterval(() => { if (connected() && pending()) sync(); }, 45000);
+setInterval(() => { if (connected()) sync(); }, 180000);
+window.addEventListener("online", () => sync());
+
+function paintSync(){
+  const p = $("syncPill"), n = pending(), h = $("syncHint");
+  p.className = "pill";
+  if (!connected())  p.textContent = "Local only";
+  else if (syncing)  p.textContent = "Syncing…";
+  else if (syncErr){ p.textContent = n ? n + " waiting" : "Offline"; p.classList.add("bad"); }
+  else if (n){       p.textContent = n + " waiting"; p.classList.add("wait"); }
+  else {             p.textContent = "Synced"; p.classList.add("ok"); }
+
+  if (!connected()){ h.textContent = "Not connected. Readings stay on this device until you connect."; h.classList.remove("bad"); }
+  else if (syncErr){ h.textContent = syncErr + " Readings are safe on this phone and upload when you reconnect."; h.classList.add("bad"); }
+  else if (lastSync){ h.textContent = "Last synced " + clock(lastSync) + "."; h.classList.remove("bad"); }
+}
+
+/* ---------------- render ---------------- */
+function render(){
+  const C = CLASSES[cls];
+  $("c2").setAttribute("aria-pressed", cls===2);
+  $("c3").setAttribute("aria-pressed", cls===3);
+  $("classLabel").textContent = C.name;
+  $("colClass").textContent   = C.name;
+
+  const r = last();
+  const zi = r ? zoneOf(r.v, cls) : null;
+  const Z  = zi===null ? null : ZONES[zi];
+  const v  = $("verdict");
+
+  if (!r){
+    v.classList.add("empty"); v.style.background=""; v.style.color="";
+    $("zoneLabel").textContent = "No reading yet";
+    $("headline").textContent  = "Log a reading to start";
+    $("readingRow").hidden = true;
+    document.documentElement.style.setProperty("--flag","#4a565f");
+  } else {
+    v.classList.remove("empty");
+    document.documentElement.style.setProperty("--flag", Z.color);
+    document.documentElement.style.setProperty("--on-flag", Z.on);
+    v.style.background = Z.color; v.style.color = Z.on;
+    $("zoneLabel").textContent = Z.short + " zone" + (Z.go ? "" : " — activity stops");
+    $("headline").textContent  = Z.go ? Z.headline : "No outdoor activity";
+    $("readingRow").hidden = false;
+    $("bigNum").textContent = r.v.toFixed(1);
+    $("stamp").innerHTML = clock(r.t) + "<br>" + (r.by || day(r.t));
+  }
+
+  const ul = $("actions"); ul.innerHTML = "";
+  if (!r){
+    ul.innerHTML = '<li><span class="tick"></span><span>Take a reading within 15 minutes before practice starts, then every 30 minutes.</span></li>';
+  } else {
+    Z.acts.forEach(pair => {
+      const li = document.createElement("li");
+      li.innerHTML = '<span class="tick'+(Z.go?'':' warn')+'"></span><span><b>'+pair[0]+'</b>'+(pair[1]?" — "+pair[1]:"")+'</span>';
+      ul.appendChild(li);
+    });
+  }
+
+  const col = $("column"); col.innerHTML = "";
+  ZONES.forEach((z,i) => {
+    const d = document.createElement("div");
+    d.className="seg"; d.dataset.y=i; d.dataset.on = (i===zi)?"1":"0";
+    d.innerHTML = '<span class="range">'+C.ranges[i]+'</span><span class="name">'+z.short+'</span>'+
+                  (i===zi ? '<span class="here">You are here</span>' : '');
+    col.appendChild(d);
+  });
+
+  $("startBtn").hidden = !!session;
+  $("endBtn").hidden   = !session;
+  $("sessState").textContent = session
+    ? "Started " + clock(session) + "."
+    : (r ? "Reading is valid until " + clock(r.t + PRE_WINDOW) + " if practice starts by then." : "Not started.");
+
+  renderLog(); paintSync(); tick();
+}
+
+function renderLog(){
+  const box = $("logBox");
+  if (!log.length){ box.innerHTML = '<p class="empty-msg">No readings logged yet.</p>'; return; }
+  let h = '<table><thead><tr><th>Time</th><th>WBGT</th><th>Zone</th><th>By</th><th></th></tr></thead><tbody>';
+  log.slice(0,40).forEach((e,i) => {
+    const z = ZONES[zoneOf(e.v, e.c)];
+    h += '<tr><td class="t">'+day(e.t)+" "+clock(e.t)+'</td>'+
+         '<td class="n">'+e.v.toFixed(1)+'°</td>'+
+         '<td><span class="dot" style="background:'+z.color+'"></span>'+z.short+'</td>'+
+         '<td class="by">'+(e.by||"—")+'</td>'+
+         '<td class="del">'+(e.synced ? '' : '<button aria-label="Delete reading" data-i="'+i+'">×</button>')+'</td></tr>';
+  });
+  h += "</tbody></table>";
+  if (log.length > 40) h += '<p class="hint">Showing 40 most recent of '+log.length+'. All rows are in the CSV and the sheet.</p>';
+  if (connected()) h += '<p class="hint">Readings already in the sheet get corrected there, not here.</p>';
+  box.innerHTML = h;
+  box.querySelectorAll("button[data-i]").forEach(b => b.onclick = () => {
+    log.splice(+b.dataset.i,1); store.set("wbgt.log",log); render();
+  });
+}
+
+/* ---------------- live timers ---------------- */
+function tick(){
+  const r = last(), now = Date.now(), nc = $("nextCell");
+  nc.classList.remove("overdue","due");
+
+  if (!r){
+    $("nextVal").innerHTML = '—<small>every 30 min once practice starts</small>';
+  } else if (!session){
+    const left = r.t + PRE_WINDOW - now;
+    $("nextVal").innerHTML = left>0
+      ? mmss(left)+'<small>before this reading expires — start or re-read</small>'
+      : 'Re-read<small>reading is older than 15 min, take a new one</small>';
+    if (left<=0) nc.classList.add("overdue","due");
+  } else {
+    const due = r.t + READ_EVERY, left = due - now;
+    if (left>0){ $("nextVal").innerHTML = mmss(left)+'<small>due at '+clock(due)+'</small>'; beeped=false; }
+    else {
+      $("nextVal").innerHTML = 'Due now<small>overdue by '+mmss(-left)+'</small>';
+      nc.classList.add("overdue","due");
+      if (beepOn && !beeped){ beep(); beeped=true; }
+    }
+  }
+
+  const cv = $("clockVal");
+  if (!session){ cv.innerHTML = '—<small>not started</small>'; $("capBar").hidden = true; }
+  else {
+    const mins = Math.floor((now - session)/60000);
+    const zi = r ? zoneOf(r.v, cls) : null;
+    const cap = zi===null ? null : ZONES[zi].cap;
+    cv.innerHTML = mins+'<small>min'+(cap ? " of "+cap+" allowed" : (cap===0 ? " — must be inside" : " elapsed"))+'</small>';
+    if (cap){
+      $("capBar").hidden = false;
+      const f = $("capFill");
+      f.style.width = Math.min(100, mins/cap*100)+"%";
+      f.classList.toggle("over", mins>=cap);
+      if (mins>=cap) cv.innerHTML = mins+'<small>min — over the '+cap+' min limit</small>';
+    } else { $("capBar").hidden = true; }
+  }
+}
+setInterval(tick,1000);
+
+function beep(){
+  try{
+    const A = new (window.AudioContext||window.webkitAudioContext)();
+    const o = A.createOscillator(), g = A.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(A.destination);
+    g.gain.setValueAtTime(.001, A.currentTime);
+    g.gain.exponentialRampToValueAtTime(.25, A.currentTime+.02);
+    g.gain.exponentialRampToValueAtTime(.001, A.currentTime+.5);
+    o.start(); o.stop(A.currentTime+.55);
+  }catch(e){}
+}
+
+/* ---------------- events ---------------- */
+$("c2").onclick = () => { cls=2; store.set("wbgt.class",2); render(); };
+$("c3").onclick = () => { cls=3; store.set("wbgt.class",3); render(); };
+
+$("save").onclick = () => {
+  const raw = $("wbgt").value.trim(), v = parseFloat(raw), hint = $("saveHint");
+  if (!raw || isNaN(v) || v<30 || v>130){
+    hint.textContent = "Enter the WBGT in °F, somewhere between 30 and 130.";
+    hint.classList.add("bad"); $("wbgt").focus(); return;
+  }
+  hint.classList.remove("bad");
+  hint.textContent = connected() ? "Saves on this phone first, then pushes to the sheet." : "Saved on this device.";
+  const by = $("who").value.trim();
+  store.set("wbgt.who", by);
+  log.unshift({ id:uid(), t:Date.now(), v:v, c:cls, by:by, n:$("note").value.trim(), synced:false });
+  sortLog(); store.set("wbgt.log", log);
+  $("wbgt").value = ""; beeped = false;
+  render(); sync();
+};
+$("wbgt").addEventListener("keydown", e => { if (e.key==="Enter") $("save").click(); });
+
+$("startBtn").onclick = () => {
+  const r = last();
+  if (!r || Date.now()-r.t > PRE_WINDOW){
+    if (!confirm("There's no reading from the last 15 minutes. UIL requires one within 15 minutes before practice starts. Start anyway?")) return;
+  }
+  session = Date.now(); sessionAt = Date.now(); beeped = false;
+  store.set("wbgt.session",session); store.set("wbgt.sessionAt",sessionAt);
+  render(); sync();
+};
+$("endBtn").onclick = () => {
+  session = null; sessionAt = Date.now();
+  store.set("wbgt.session",null); store.set("wbgt.sessionAt",sessionAt);
+  render(); sync();
+};
+
+$("sound").checked = beepOn;
+$("sound").onchange = e => { beepOn = e.target.checked; store.set("wbgt.sound",beepOn); if (beepOn) beep(); };
+
+$("connect").onclick = () => {
+  const u = $("url").value.trim(), c = $("code").value.trim(), h = $("syncHint");
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u)){
+    h.textContent = "That URL doesn't look right. Use the deployment URL that ends in /exec.";
+    h.classList.add("bad"); return;
+  }
+  if (!c){ h.textContent = "Enter the team code you set in the script."; h.classList.add("bad"); return; }
+  h.classList.remove("bad"); h.textContent = "Connecting…";
+  cfg = {url:u, code:c}; store.set("wbgt.cfg", cfg);
+  sync(true);
+};
+$("disconnect").onclick = () => {
+  cfg = {url:"",code:""}; store.set("wbgt.cfg",cfg);
+  $("url").value = ""; $("code").value = "";
+  lastSync = 0; syncErr = ""; render();
+};
+
+$("csv").onclick = () => {
+  if (!log.length){ alert("Nothing to export yet."); return; }
+  const rows = [["Date","Time","WBGT_F","UIL_Class","Zone","Max_practice_min","Cooling_zone_required","Taken_by","Note"]];
+  log.slice().reverse().forEach(e => {
+    const z = ZONES[zoneOf(e.v,e.c)], d = new Date(e.t);
+    rows.push([d.toLocaleDateString("en-CA"), d.toTimeString().slice(0,5), e.v.toFixed(1), "Class "+e.c,
+               z.short, z.cap===null?"no limit":z.cap, z.short==="Green"?"no":"yes", e.by||"", e.n||""]);
+  });
+  const csv = rows.map(r => r.map(c => '"'+String(c).replace(/"/g,'""')+'"').join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+  a.download = "wbgt-log-"+new Date().toLocaleDateString("en-CA")+".csv";
+  a.click(); URL.revokeObjectURL(a.href);
+};
+
+$("clear").onclick = () => {
+  if (!log.length) return;
+  const n = pending();
+  const msg = connected()
+    ? "Clear the " + log.length + " readings stored on this device?" +
+      (n ? "\n\n" + n + " haven't reached the sheet yet and would be lost."
+         : "\n\nRows already in the sheet come back on the next sync.")
+    : "Delete all " + log.length + " logged readings? Export the CSV first if you need the records.";
+  if (confirm(msg)){ log = []; store.set("wbgt.log", log); render(); }
+};
+
+/* ---------------- boot ---------------- */
+$("who").value  = store.get("wbgt.who","");
+$("url").value  = cfg.url;
+$("code").value = cfg.code;
+render();
+if (connected()) sync();
+</script>
+</body>
+</html>
